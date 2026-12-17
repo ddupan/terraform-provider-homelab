@@ -1,8 +1,8 @@
 # terraform-provider-homelab
 
-Homelab 平台自有 API 的 Terraform provider。所有后端都以调用方的 **SPIFFE 身份**认证：每次请求从本地
-Workload API 取对应 audience 的 JWT-SVID，provider 不保存任何凭据。资源按领域命名（`homelab_<domain>_…`），
-新后端以 provider 配置中独立的块接入。
+Homelab 平台自有 API 的 Terraform provider。后端默认以调用方的 **SPIFFE 身份**认证：每次请求从本地
+Workload API 取对应 audience 的 JWT-SVID，provider 不保存任何凭据；Ayatori 另可用 `AYATORI_TOKEN` 或 ayatori CLI
+的登录（见 [Ayatori](#ayatori)）。资源按领域命名（`homelab_<domain>_…`），新后端以 provider 配置中独立的块接入。
 
 没有 Workload API socket 的环境（GitHub Actions 经 spire-identity-exchange 取 SVID）可以设
 `HOMELAB_JWT_SVID_IAM_LOGIN`：设置时直接用这个 JWT-SVID（aud `iam-login`）调用 iam-login，优先于
@@ -12,6 +12,10 @@ Workload API 取对应 audience 的 JWT-SVID，provider 不保存任何凭据。
 |---|---|---|
 | `homelab_oidc_client` | iam-login（`sso.ddupan.top`） | 授权码 OIDC 客户端（confidential 或 public）；secret 只在创建/轮换时可得 |
 | `homelab_machine_client` | iam-login（`sso.ddupan.top`） | 机器客户端：以 SPIFFE JWT-SVID 认证换 `client_credentials` token，没有 secret |
+| `homelab_ayatori_project` | Ayatori 原生控制面 | 项目：授权边界与资源的命名空间；只有平台 admin 创建与删除 |
+| `homelab_ayatori_project_role_binding`、`homelab_ayatori_platform_role_binding` | Ayatori 原生控制面 | 角色绑定：不可修改，改动即替换；创建等到生效（Active） |
+| `homelab_ayatori_loadbalancer_backend` | Ayatori 原生控制面 | 一组后端成员与健康检查，同项目的多个 LoadBalancer 端口可共用 |
+| `homelab_ayatori_loadbalancer` | Ayatori 原生控制面 | L4 TCP 入口：地址池中的 VIP 与转发到 backend 的端口 |
 
 ## 用法
 
@@ -78,11 +82,76 @@ resource "homelab_machine_client" "ci_publisher" {
 - 需要支持 `/api/iam/machine-clients` 的 iam-login 版本。
 - 导入：`terraform import homelab_machine_client.ci_publisher ci-publisher`。
 
+## Ayatori
+
+控制面的选择学 kubernetes provider：写 `endpoint`，或显式写 `config_path` 使用 ayatori CLI 保存的环境与登录，
+二者互斥；provider 不会隐式读取 `~/.ayatori`。
+
+```hcl
+provider "homelab" {
+  # CI 与节点：clientID 与 issuer 取自 endpoint 的发现信息（GET /v1/discovery）。
+  # token 取 AYATORI_TOKEN（如 CI 换来的 JWT-SVID），否则从 SPIFFE Workload API 取 JWT-SVID。
+  ayatori = {
+    endpoint = "https://ayatori.lab.ddupan.top"
+    ca_file  = "/etc/ayatori/ca.crt" # 服务端证书不由系统根证书签发时必填
+  }
+}
+
+provider "homelab" {
+  # 本机由人执行（先 `ayatori login`）：环境、CA 与登录都来自 CLI 的配置目录。
+  ayatori = {
+    config_path    = "~/.ayatori"
+    config_context = "prod" # 省略时为 CLI 的当前环境
+  }
+}
+
+resource "homelab_ayatori_project" "web" { name = "web" }
+
+resource "homelab_ayatori_project_role_binding" "deploy" {
+  project = homelab_ayatori_project.web.name
+  role    = "edit"
+  subject = "spiffe://ddupan.top/ci/github/ddupan/web/deploy"
+}
+
+resource "homelab_ayatori_loadbalancer_backend" "pg" {
+  project      = homelab_ayatori_project.web.name
+  name         = "pg"
+  endpoints    = [{ address = "10.0.0.5", port = 5432 }]
+  health_check = { type = "TCP" }
+}
+
+resource "homelab_ayatori_loadbalancer" "pg" {
+  project = homelab_ayatori_project.web.name
+  name    = "pg"
+  ports   = [{ port = 5432, backend = homelab_ayatori_loadbalancer_backend.pg.name }]
+}
+```
+
+- 没有 `ca_file` 时只信任系统根证书：服务端在发现信息里声明了自己的 CA 时报错，提示设置 `ca_file`（不首次信任）。
+- 授权是最终一致的：角色绑定创建后等到 `state = "Active"` 才算创建完成（`timeouts = { create = "5m" }`），
+  同一次 apply 中依赖该权限的资源不会得到 403。`subject` 写 `user:<OIDC sub>`、`group:<组名>` 或 SPIFFE ID。
+- 更新带 If-Match：plan 之后对象被别人改过时 apply 失败并提示重新 plan，不覆盖对方的改动。
+- `address` 省略时自动分配并保持；写上不同的地址即替换 LoadBalancer。`hostname` 在 DNS 发布后才出现。
+  删除等到对象消失（DNS 记录删除、VIP 释放，`timeouts = { delete = "10m" }`），之后可以删除项目或复用地址。
+  创建只等 VIP 分配，不等 LB 主机生效。
+- 省略的参数取 API 的默认值（如 `drain_timeout = "30s"`、`idle_timeout = "1h"`）；从配置里删掉即回到默认值。
+  时长按含义比较（`90m` 与 `1h30m` 相同）。
+- 导入：`homelab_ayatori_project` 用名称，`homelab_ayatori_loadbalancer_backend`、`homelab_ayatori_loadbalancer`
+  用 `<project>/<name>`，项目角色绑定用 `<project>/<绑定 ID>`，平台角色绑定用绑定 ID。
+
 ## 开发
 
 ```sh
 go test ./...
 go build -o terraform-provider-homelab
+```
+
+Ayatori 的验收测试在测试进程中运行真实控制面（`go.ddupan.top/ayatori/controlplanetest`），需要 terraform 与一个可以
+建库的 PostgreSQL：
+
+```sh
+TF_ACC=1 AYATORI_TEST_POSTGRES='postgres://postgres:<password>@127.0.0.1:5432/postgres?sslmode=disable' \
+  go test ./internal/provider -run '^TestAcc'
 ```
 
 本地试用可在 `~/.terraformrc` 用 `dev_overrides` 指向构建产物。
