@@ -10,7 +10,7 @@ require (
 	github.com/hashicorp/terraform-plugin-testing v1.16.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/spiffe/go-spiffe/v2 v2.11.0
-	go.ddupan.top/ayatori v0.6.3-0.20261217044901-55cdb10307b2
+	go.ddupan.top/ayatori v0.6.3-0.20261217055551-5d782c5bc111
 )
 
 require (
