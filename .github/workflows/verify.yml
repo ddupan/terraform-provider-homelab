@@ -26,3 +26,30 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
       - run: go build -o /dev/null .
+
+  # Ayatori 资源的验收测试：controlplanetest 在测试进程中运行真实控制面，PostgreSQL 由 service 提供，每个测试
+  # 建自己的数据库。密码只属于这个一次性的 service 容器。
+  acceptance:
+    runs-on: ubuntu-26.04
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: acceptance
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+      - run: go test ./internal/provider -run '^TestAcc' -count=1 -v
+        env:
+          TF_ACC: "1"
+          AYATORI_TEST_POSTGRES: postgres://postgres:acceptance@127.0.0.1:5432/postgres?sslmode=disable

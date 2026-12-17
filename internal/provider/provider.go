@@ -29,6 +29,7 @@ type homelab struct{ version string }
 type providerModel struct {
 	SpiffeEndpointSocket types.String   `tfsdk:"spiffe_endpoint_socket"`
 	IAMLogin             *iamLoginModel `tfsdk:"iam_login"`
+	Ayatori              *ayatoriModel  `tfsdk:"ayatori"`
 }
 
 type iamLoginModel struct {
@@ -42,13 +43,14 @@ func (p *homelab) Metadata(_ context.Context, _ provider.MetadataRequest, resp *
 
 func (p *homelab) Schema(_ context.Context, _ provider.SchemaRequest, resp *provider.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Homelab platform APIs. Every backend is called with a JWT-SVID from the local SPIFFE Workload API; " +
-			"the provider holds no credentials.",
+		Description: "Homelab platform APIs. Backends are called with a JWT-SVID from the local SPIFFE Workload API " +
+			"(Ayatori also takes AYATORI_TOKEN or an ayatori CLI login); the provider holds no credentials.",
 		Attributes: map[string]schema.Attribute{
 			"spiffe_endpoint_socket": schema.StringAttribute{
 				Optional:    true,
 				Description: "SPIFFE Workload API address, e.g. unix:///run/spire-agent/agent.sock. Defaults to SPIFFE_ENDPOINT_SOCKET.",
 			},
+			"ayatori": ayatoriSchema(),
 			"iam_login": schema.SingleNestedAttribute{
 				Optional:    true,
 				Description: "iam-login (OIDC clients). The caller's SPIFFE ID must be in iam-login's iam.clients.spiffe.admin-ids.",
@@ -61,7 +63,10 @@ func (p *homelab) Schema(_ context.Context, _ provider.SchemaRequest, resp *prov
 }
 
 // clients is what resources receive from Configure; a nil backend means its block was not configured.
-type clients struct{ iamLogin *iamlogin.Client }
+type clients struct {
+	iamLogin *iamlogin.Client
+	ayatori  *ayatoriClient
+}
 
 func (p *homelab) Configure(ctx context.Context, req provider.ConfigureRequest, resp *provider.ConfigureResponse) {
 	var config providerModel
@@ -81,6 +86,14 @@ func (p *homelab) Configure(ctx context.Context, req provider.ConfigureRequest, 
 			return
 		}
 		configured.iamLogin = client
+	}
+	if config.Ayatori != nil {
+		client, err := newAyatoriClient(*config.Ayatori, socket, p.version)
+		if err != nil {
+			resp.Diagnostics.AddError("Invalid ayatori configuration", err.Error())
+			return
+		}
+		configured.ayatori = client
 	}
 	resp.ResourceData = configured
 	resp.DataSourceData = configured
@@ -111,7 +124,9 @@ func svidSource(socket, audience, env string) iamlogin.TokenSource {
 }
 
 func (p *homelab) Resources(context.Context) []func() resource.Resource {
-	return []func() resource.Resource{newOIDCClientResource, newMachineClientResource}
+	return []func() resource.Resource{newOIDCClientResource, newMachineClientResource, newAyatoriProjectResource,
+		newAyatoriProjectRoleBindingResource, newAyatoriPlatformRoleBindingResource,
+		newAyatoriLoadBalancerBackendResource, newAyatoriLoadBalancerResource}
 }
 
 func (p *homelab) DataSources(context.Context) []func() datasource.DataSource { return nil }
