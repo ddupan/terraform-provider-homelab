@@ -34,6 +34,7 @@ type providerModel struct {
 
 type iamLoginModel struct {
 	Endpoint types.String `tfsdk:"endpoint"`
+	ClientID types.String `tfsdk:"client_id"`
 }
 
 func (p *homelab) Metadata(_ context.Context, _ provider.MetadataRequest, resp *provider.MetadataResponse) {
@@ -56,6 +57,12 @@ func (p *homelab) Schema(_ context.Context, _ provider.SchemaRequest, resp *prov
 				Description: "iam-login (OIDC clients). The caller's SPIFFE ID must be in iam-login's iam.clients.spiffe.admin-ids.",
 				Attributes: map[string]schema.Attribute{
 					"endpoint": schema.StringAttribute{Required: true, Description: "Base URL, e.g. https://sso.ddupan.top."},
+					"client_id": schema.StringAttribute{
+						Optional: true,
+						Description: "Machine client the data sources get their token as (client_credentials with the JWT-SVID); " +
+							"it needs the permission iam.users.read and the audience iam-login. Defaults to the client " +
+							"registered under the caller's SPIFFE ID.",
+					},
 				},
 			},
 		},
@@ -65,6 +72,7 @@ func (p *homelab) Schema(_ context.Context, _ provider.SchemaRequest, resp *prov
 // clients is what resources receive from Configure; a nil backend means its block was not configured.
 type clients struct {
 	iamLogin *iamlogin.Client
+	iamUsers *iamlogin.Users
 	ayatori  *ayatoriClient
 }
 
@@ -86,6 +94,15 @@ func (p *homelab) Configure(ctx context.Context, req provider.ConfigureRequest, 
 			return
 		}
 		configured.iamLogin = client
+		endpoint := config.IAMLogin.Endpoint.ValueString()
+		token := iamlogin.ClientCredentials(endpoint, config.IAMLogin.ClientID.ValueString(), iamlogin.UsersReadScope,
+			svidAssertion(socket, iamLoginIssuerSVIDEnv), nil)
+		users, err := iamlogin.NewUsers(endpoint, token, nil)
+		if err != nil {
+			resp.Diagnostics.AddError("Invalid iam_login configuration", err.Error())
+			return
+		}
+		configured.iamUsers = users
 	}
 	if config.Ayatori != nil {
 		client, err := newAyatoriClient(*config.Ayatori, socket, p.version)
@@ -104,6 +121,17 @@ func (p *homelab) Configure(ctx context.Context, req provider.ConfigureRequest, 
 // It wins over spiffe_endpoint_socket, which configurations set for local runs. The caller keeps the run
 // within the SVID's lifetime.
 const iamLoginSVIDEnv = "HOMELAB_JWT_SVID_IAM_LOGIN"
+
+// iamLoginIssuerSVIDEnv is like iamLoginSVIDEnv for the token endpoint: a JWT-SVID whose audience is
+// iam-login's issuer (e.g. https://sso.ddupan.top), the client assertion for client_credentials.
+const iamLoginIssuerSVIDEnv = "HOMELAB_JWT_SVID_IAM_LOGIN_ISSUER"
+
+// svidAssertion fetches a fresh JWT-SVID for the issuer, which iam-login's discovery names.
+func svidAssertion(socket, env string) iamlogin.Assertion {
+	return func(ctx context.Context, issuer string) (string, error) {
+		return svidSource(socket, issuer, env)(ctx)
+	}
+}
 
 // svidSource fetches a fresh JWT-SVID per call; SVIDs are short-lived and applies can be long.
 func svidSource(socket, audience, env string) iamlogin.TokenSource {
@@ -129,4 +157,6 @@ func (p *homelab) Resources(context.Context) []func() resource.Resource {
 		newAyatoriLoadBalancerBackendResource, newAyatoriLoadBalancerResource}
 }
 
-func (p *homelab) DataSources(context.Context) []func() datasource.DataSource { return nil }
+func (p *homelab) DataSources(context.Context) []func() datasource.DataSource {
+	return []func() datasource.DataSource{newIAMUserDataSource}
+}
