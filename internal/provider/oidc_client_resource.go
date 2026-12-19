@@ -32,6 +32,7 @@ type oidcClientModel struct {
 	PublicClient            types.Bool   `tfsdk:"public_client"`
 	DeviceAuthorization     types.Bool   `tfsdk:"device_authorization"`
 	Audiences               types.Set    `tfsdk:"audiences"`
+	Permissions             types.Set    `tfsdk:"permissions"`
 	TokenEndpointAuthMethod types.String `tfsdk:"token_endpoint_auth_method"`
 	SecretRotation          types.String `tfsdk:"secret_rotation"`
 	Secret                  types.String `tfsdk:"secret"`
@@ -80,6 +81,12 @@ func (r *oidcClientResource) Schema(_ context.Context, _ resource.SchemaRequest,
 				Optional: true, Computed: true, ElementType: types.StringType,
 				Default:     setdefault.StaticValue(types.SetValueMust(types.StringType, nil)),
 				Description: "Extra access-token audiences, for resources that check aud.",
+			},
+			"permissions": schema.SetAttribute{
+				Optional: true, Computed: true, ElementType: types.StringType,
+				Default: setdefault.StaticValue(types.SetValueMust(types.StringType, nil)),
+				Description: "iam-login's own permissions the client may request as scopes, e.g. iam.users.read; a user " +
+					"consents to them like any scope. Needs an iam-login version with permissions.",
 			},
 			"token_endpoint_auth_method": schema.StringAttribute{
 				Optional: true, Computed: true,

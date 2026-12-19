@@ -1,4 +1,5 @@
-// Package iamlogin is the HTTP client for iam-login's client-management API (/api/iam/clients, /api/iam/machine-clients).
+// Package iamlogin is the HTTP client for iam-login's client-management API (/api/iam/clients, /api/iam/machine-clients,
+// /api/iam/metadata-document-clients).
 package iamlogin
 
 import (
@@ -32,6 +33,8 @@ type OIDCClient struct {
 	PublicClient           bool     `json:"publicClient"`
 	DeviceAuthorization    bool     `json:"deviceAuthorization"`
 	Audiences              []string `json:"audiences"`
+	// Permissions are iam-login's own (iam.users.read): scopes beginning iam. are refused in Scopes.
+	Permissions []string `json:"permissions"`
 	// RFC 7591 token_endpoint_auth_method; omitted means the server's default (client_secret_basic, none if public).
 	TokenEndpointAuthMethod string `json:"tokenEndpointAuthMethod,omitempty"`
 }
@@ -45,6 +48,15 @@ type MachineClient struct {
 	Scopes    []string `json:"scopes"`
 	Audiences []string `json:"audiences"`
 	// Permissions are iam-login's own (iam.users.read): scopes beginning iam. are refused in Scopes.
+	Permissions []string `json:"permissions"`
+	Enabled     bool     `json:"enabled"`
+}
+
+// MetadataDocumentClient mirrors the API's registration of a Client ID Metadata Document: the document at URL
+// (also the client_id) describes the client; the registration decides what it may be granted.
+type MetadataDocumentClient struct {
+	URL         string   `json:"url"`
+	Scopes      []string `json:"scopes"`
 	Permissions []string `json:"permissions"`
 	Enabled     bool     `json:"enabled"`
 }
@@ -121,6 +133,38 @@ func (c *Client) UpdateMachine(ctx context.Context, client MachineClient) (Machi
 
 func (c *Client) DeleteMachine(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/api/iam/machine-clients/"+url.PathEscape(id), nil, http.StatusNoContent, nil)
+}
+
+const metadataDocumentClients = "/api/iam/metadata-document-clients"
+
+func (c *Client) CreateMetadataDocumentClient(ctx context.Context, client MetadataDocumentClient) (MetadataDocumentClient, error) {
+	var created MetadataDocumentClient
+	err := c.do(ctx, http.MethodPost, metadataDocumentClients, client, http.StatusCreated, &created)
+	return created, err
+}
+
+// GetMetadataDocumentClient returns ErrNotFound when the URL is not registered.
+func (c *Client) GetMetadataDocumentClient(ctx context.Context, documentURL string) (MetadataDocumentClient, error) {
+	var found []MetadataDocumentClient
+	if err := c.do(ctx, http.MethodGet, metadataDocumentClients+"?url="+url.QueryEscape(documentURL), nil, http.StatusOK, &found); err != nil {
+		return MetadataDocumentClient{}, err
+	}
+	for _, client := range found {
+		if client.URL == documentURL {
+			return client, nil
+		}
+	}
+	return MetadataDocumentClient{}, ErrNotFound
+}
+
+func (c *Client) UpdateMetadataDocumentClient(ctx context.Context, client MetadataDocumentClient) (MetadataDocumentClient, error) {
+	var updated MetadataDocumentClient
+	err := c.do(ctx, http.MethodPut, metadataDocumentClients+"?url="+url.QueryEscape(client.URL), client, http.StatusOK, &updated)
+	return updated, err
+}
+
+func (c *Client) DeleteMetadataDocumentClient(ctx context.Context, documentURL string) error {
+	return c.do(ctx, http.MethodDelete, metadataDocumentClients+"?url="+url.QueryEscape(documentURL), nil, http.StatusNoContent, nil)
 }
 
 func (c *Client) do(ctx context.Context, method, path string, body any, want int, out any) error {

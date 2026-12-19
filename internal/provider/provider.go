@@ -141,7 +141,7 @@ func svidSource(socket, audience, env string) iamlogin.TokenSource {
 }
 
 func (p *homelab) Resources(context.Context) []func() resource.Resource {
-	return []func() resource.Resource{newOIDCClientResource, newMachineClientResource}
+	return []func() resource.Resource{newOIDCClientResource, newMachineClientResource, newMetadataDocumentClientResource}
 }
 
 func (p *homelab) DataSources(context.Context) []func() datasource.DataSource {
