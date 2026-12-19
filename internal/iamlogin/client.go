@@ -44,7 +44,9 @@ type MachineClient struct {
 	SPIFFEID  string   `json:"spiffeId"`
 	Scopes    []string `json:"scopes"`
 	Audiences []string `json:"audiences"`
-	Enabled   bool     `json:"enabled"`
+	// Permissions are iam-login's own (iam.users.read): scopes beginning iam. are refused in Scopes.
+	Permissions []string `json:"permissions"`
+	Enabled     bool     `json:"enabled"`
 }
 
 type Client struct {

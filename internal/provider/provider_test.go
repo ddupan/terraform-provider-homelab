@@ -13,3 +13,11 @@ func TestSVIDSourcePrefersEnvironment(t *testing.T) {
 		t.Fatalf("got %q, %v", got, err)
 	}
 }
+
+func TestIssuerAssertionPrefersEnvironment(t *testing.T) {
+	t.Setenv(iamLoginIssuerSVIDEnv, "issuer-token-from-env")
+	got, err := svidAssertion("unix:///nonexistent.sock", iamLoginIssuerSVIDEnv)(context.Background(), "https://sso.example.test")
+	if err != nil || got != "issuer-token-from-env" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}
