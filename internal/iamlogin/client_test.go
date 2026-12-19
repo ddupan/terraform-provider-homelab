@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -107,7 +108,9 @@ func TestClientSpeaksTheMachineClientAPI(t *testing.T) {
 		case r.Method == http.MethodPost && r.URL.Path == "/api/iam/machine-clients":
 			var wire map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&wire)
-			if wire["spiffeId"] != "spiffe://ddupan.top/ci/*" || wire["enabled"] != true {
+			// permissions is its own field: iam-login refuses iam.* in scopes.
+			if wire["spiffeId"] != "spiffe://ddupan.top/ci/*" || wire["enabled"] != true ||
+				fmt.Sprint(wire["permissions"]) != "[iam.users.read]" {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
@@ -137,7 +140,8 @@ func TestClientSpeaksTheMachineClientAPI(t *testing.T) {
 	defer server.Close()
 	api, _ := New(server.URL, func(context.Context) (string, error) { return "svid", nil }, server.Client())
 	ctx := context.Background()
-	want := MachineClient{ID: "ci", Name: "CI", SPIFFEID: "spiffe://ddupan.top/ci/*", Scopes: []string{}, Audiences: []string{"artifact-keeper"}, Enabled: true}
+	want := MachineClient{ID: "ci", Name: "CI", SPIFFEID: "spiffe://ddupan.top/ci/*", Scopes: []string{}, Audiences: []string{"artifact-keeper"},
+		Permissions: []string{"iam.users.read"}, Enabled: true}
 	if created, err := api.CreateMachine(ctx, want); err != nil || created.SPIFFEID != want.SPIFFEID {
 		t.Fatalf("create: %+v %v", created, err)
 	}

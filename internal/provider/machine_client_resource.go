@@ -22,12 +22,13 @@ func newMachineClientResource() resource.Resource { return &machineClientResourc
 type machineClientResource struct{ api *iamlogin.Client }
 
 type machineClientModel struct {
-	ID        types.String `tfsdk:"id"`
-	Name      types.String `tfsdk:"name"`
-	SPIFFEID  types.String `tfsdk:"spiffe_id"`
-	Scopes    types.Set    `tfsdk:"scopes"`
-	Audiences types.Set    `tfsdk:"audiences"`
-	Enabled   types.Bool   `tfsdk:"enabled"`
+	ID          types.String `tfsdk:"id"`
+	Name        types.String `tfsdk:"name"`
+	SPIFFEID    types.String `tfsdk:"spiffe_id"`
+	Scopes      types.Set    `tfsdk:"scopes"`
+	Audiences   types.Set    `tfsdk:"audiences"`
+	Permissions types.Set    `tfsdk:"permissions"`
+	Enabled     types.Bool   `tfsdk:"enabled"`
 }
 
 func (r *machineClientResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -57,6 +58,12 @@ func (r *machineClientResource) Schema(_ context.Context, _ resource.SchemaReque
 				Optional: true, Computed: true, ElementType: types.StringType,
 				Default:     setdefault.StaticValue(types.SetValueMust(types.StringType, nil)),
 				Description: "Extra access-token audiences, for resources that check aud.",
+			},
+			"permissions": schema.SetAttribute{
+				Optional: true, Computed: true, ElementType: types.StringType,
+				Default: setdefault.StaticValue(types.SetValueMust(types.StringType, nil)),
+				Description: "iam-login's own permissions the client may request as scopes, e.g. iam.users.read " +
+					"(homelab_iam_user). Needs an iam-login version with permissions.",
 			},
 			"enabled": schema.BoolAttribute{
 				Optional: true, Computed: true, Default: booldefault.StaticBool(true),
@@ -147,8 +154,9 @@ func (r *machineClientResource) ImportState(ctx context.Context, req resource.Im
 func machineToAPI(ctx context.Context, m machineClientModel, diags *diag.Diagnostics) iamlogin.MachineClient {
 	client := iamlogin.MachineClient{
 		ID: m.ID.ValueString(), Name: m.Name.ValueString(), SPIFFEID: m.SPIFFEID.ValueString(),
-		Enabled: m.Enabled.ValueBool(), Scopes: []string{}, Audiences: []string{},
+		Enabled: m.Enabled.ValueBool(), Scopes: []string{}, Audiences: []string{}, Permissions: []string{},
 	}
+	diags.Append(m.Permissions.ElementsAs(ctx, &client.Permissions, false)...)
 	diags.Append(m.Scopes.ElementsAs(ctx, &client.Scopes, false)...)
 	diags.Append(m.Audiences.ElementsAs(ctx, &client.Audiences, false)...)
 	return client
@@ -163,5 +171,7 @@ func machineFromAPI(ctx context.Context, c iamlogin.MachineClient, m *machineCli
 	m.Scopes, d = types.SetValueFrom(ctx, types.StringType, nonNil(c.Scopes))
 	diags.Append(d...)
 	m.Audiences, d = types.SetValueFrom(ctx, types.StringType, nonNil(c.Audiences))
+	diags.Append(d...)
+	m.Permissions, d = types.SetValueFrom(ctx, types.StringType, nonNil(c.Permissions))
 	diags.Append(d...)
 }
