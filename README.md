@@ -81,6 +81,8 @@ resource "homelab_machine_client" "ci_publisher" {
 ```
 
 - `enabled = false` 立即停止签发。
+- `permissions`：iam-login 自己的权限（如 `iam.users.read`，见[按用户名查用户](#按用户名查用户)），与 `scopes`
+  分开填；iam-login 拒绝在 `scopes` 里写 `iam.` 开头的值。需要支持 permissions 的 iam-login 版本。
 - 需要支持 `/api/iam/machine-clients` 的 iam-login 版本。
 - 导入：`terraform import homelab_machine_client.ci_publisher ci-publisher`。
 
@@ -108,6 +110,16 @@ resource "homelab_ayatori_project_role_binding" "carol" {
   认证，走 `client_credentials` 申请 `iam.users.read`，再带这个 token 查询。token 在过期前复用。
 - 因此要先在 iam-login 登记一个机器客户端：`spiffe_id` 覆盖调用方，`permissions` 含 `iam.users.read`，
   `audiences` 含 `iam-login`。`client_id` 填它的 ID；不填时用以调用方 SPIFFE ID 为 ID 登记的那个客户端。
+
+  ```hcl
+  resource "homelab_machine_client" "terraform" {
+    id          = "terraform"
+    name        = "Terraform"
+    spiffe_id   = "spiffe://ddupan.top/ci/terraform"
+    permissions = ["iam.users.read"]
+    audiences   = ["iam-login"]
+  }
+  ```
 - 查不到账号，或多个目录里各有一个同名账号，都报错，不猜。
 - 需要提供 `GET /api/iam/users` 的 iam-login 版本（iam-login#72）。
 
