@@ -13,6 +13,7 @@ Workload API 取对应 audience 的 JWT-SVID，provider 不保存任何凭据。
 |---|---|---|
 | `homelab_oidc_client` | iam-login（`sso.ddupan.top`） | 授权码 OIDC 客户端（confidential 或 public）；secret 只在创建/轮换时可得 |
 | `homelab_machine_client` | iam-login（`sso.ddupan.top`） | 机器客户端：以 SPIFFE JWT-SVID 认证换 `client_credentials` token，没有 secret |
+| `homelab_metadata_document_client` | iam-login（`sso.ddupan.top`） | 允许的 Client ID Metadata Document（MCP 客户端等）与它可得的 scope |
 | `homelab_oidc_subject`（数据源） | iam-login（`sso.ddupan.top`） | 按 AD 用户名查 iam-login 为该账号签发的 OIDC `sub`，用于 Ayatori 角色绑定 |
 
 ## 用法
@@ -56,6 +57,8 @@ resource "homelab_oidc_client" "gitea" {
     audiences            = ["https://incus.lab.ddupan.top"]
   }
   ```
+- `permissions`：iam-login 自己的权限（如 `iam.users.read`），与 `scopes` 分开填，用户照常同意；iam-login 拒绝
+  在 `scopes` 里写 `iam.` 开头的值。需要支持 permissions 的 iam-login 版本。
 - `token_endpoint_auth_method`（RFC 7591）：confidential 客户端出示 secret 的方式，缺省 `client_secret_basic`。
   只给发不了 Basic 的应用设 `client_secret_post`（如 Artifact Keeper）；public 客户端固定 `none`。从配置里删掉
   不会改回，要改回就显式写 `client_secret_basic`。需要支持该字段的 iam-login 版本。
@@ -81,6 +84,26 @@ resource "homelab_machine_client" "ci_publisher" {
   分开填；iam-login 拒绝在 `scopes` 里写 `iam.` 开头的值。需要支持 permissions 的 iam-login 版本。
 - 需要支持 `/api/iam/machine-clients` 的 iam-login 版本。
 - 导入：`terraform import homelab_machine_client.ci_publisher ci-publisher`。
+
+## Client ID Metadata Document 客户端
+
+以 URL 为 `client_id`、元数据由该 URL 上的文档提供的公开客户端（MCP 客户端等）。iam-login 只抓取登记且启用的
+URL，其余都是未知客户端。
+
+```hcl
+resource "homelab_metadata_document_client" "claude_code" {
+  url    = "https://claude.ai/oauth/claude-code-client-metadata"
+  scopes = ["openid", "profile", "email", "groups", "offline_access"]
+}
+```
+
+- 客户端得到的 scope = `scopes` 与 `permissions`，再与文档 `scope` 参数求交。改小或 `enabled = false` 在下一次请求
+  即生效；已签发的 token 不受影响。
+- `url` 必须与客户端发送的 `client_id` 完全一致；改动即替换。删除时 iam-login 一并删除抓到的文档、授权记录与 consent。
+- 从 iam-login 已废弃的配置 `iam.authorization-server.client-id-metadata-documents` 迁移：该配置里的 URL 在启动时已
+  自动登记（scope 为上例的默认值），先 `terraform import homelab_metadata_document_client.claude_code <url>` 接管，
+  再删掉配置。
+- 需要支持 `/api/iam/metadata-document-clients` 的 iam-login 版本（iam-login#79）。
 
 ## 按用户名查 OIDC sub
 

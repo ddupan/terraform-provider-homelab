@@ -15,7 +15,9 @@ func (r *oidcClientResource) toAPI(ctx context.Context, m oidcClientModel, diags
 		LoginEnabled: m.LoginEnabled.ValueBool(), PKCERequired: m.PKCERequired.ValueBool(),
 		PublicClient: m.PublicClient.ValueBool(), DeviceAuthorization: m.DeviceAuthorization.ValueBool(),
 		RedirectURIs: []string{}, Scopes: []string{}, PostLogoutRedirectURIs: []string{}, Audiences: []string{},
+		Permissions: []string{},
 	}
+	diags.Append(m.Permissions.ElementsAs(ctx, &client.Permissions, false)...)
 	diags.Append(m.RedirectURIs.ElementsAs(ctx, &client.RedirectURIs, false)...)
 	diags.Append(m.Scopes.ElementsAs(ctx, &client.Scopes, false)...)
 	diags.Append(m.PostLogoutRedirectURIs.ElementsAs(ctx, &client.PostLogoutRedirectURIs, false)...)
@@ -43,6 +45,8 @@ func (r *oidcClientResource) fromAPI(ctx context.Context, c iamlogin.OIDCClient,
 	m.PostLogoutRedirectURIs, d = types.SetValueFrom(ctx, types.StringType, nonNil(c.PostLogoutRedirectURIs))
 	diags.Append(d...)
 	m.Audiences, d = types.SetValueFrom(ctx, types.StringType, nonNil(c.Audiences))
+	diags.Append(d...)
+	m.Permissions, d = types.SetValueFrom(ctx, types.StringType, nonNil(c.Permissions))
 	diags.Append(d...)
 }
 
