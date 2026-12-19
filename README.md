@@ -6,12 +6,14 @@ Workload API 取对应 audience 的 JWT-SVID，provider 不保存任何凭据。
 
 没有 Workload API socket 的环境（GitHub Actions 经 spire-identity-exchange 取 SVID）可以设
 `HOMELAB_JWT_SVID_IAM_LOGIN`：设置时直接用这个 JWT-SVID（aud `iam-login`）调用 iam-login，优先于
-`spiffe_endpoint_socket`。调用方负责在 SVID 有效期内完成这次运行。
+`spiffe_endpoint_socket`。调用方负责在 SVID 有效期内完成这次运行。数据源 `homelab_iam_user` 换 token 用的 SVID
+（aud 为 iam-login 的 issuer）同理由 `HOMELAB_JWT_SVID_IAM_LOGIN_ISSUER` 提供。
 
 | 资源 | 后端 | 说明 |
 |---|---|---|
 | `homelab_oidc_client` | iam-login（`sso.ddupan.top`） | 授权码 OIDC 客户端（confidential 或 public）；secret 只在创建/轮换时可得 |
 | `homelab_machine_client` | iam-login（`sso.ddupan.top`） | 机器客户端：以 SPIFFE JWT-SVID 认证换 `client_credentials` token，没有 secret |
+| `homelab_iam_user`（数据源） | iam-login（`sso.ddupan.top`） | 按用户名查账号的 OIDC `sub`，用于 Ayatori 角色绑定 |
 
 ## 用法
 
@@ -77,6 +79,28 @@ resource "homelab_machine_client" "ci_publisher" {
 - `enabled = false` 立即停止签发。
 - 需要支持 `/api/iam/machine-clients` 的 iam-login 版本。
 - 导入：`terraform import homelab_machine_client.ci_publisher ci-publisher`。
+
+## 按用户名查用户
+
+Ayatori 等以 OIDC `sub` 指定用户（角色绑定的 subject 为 `user:<sub>`）。`sub` 不会变也不会被重用，用户名会，
+所以配置里写用户名，由数据源查出 `sub`：
+
+```hcl
+provider "homelab" {
+  iam_login = { endpoint = "https://sso.ddupan.top", client_id = "terraform" }
+}
+
+data "homelab_iam_user" "carol" { username = "carol.w" }
+
+# 例如 Ayatori 角色绑定的 subject："user:${data.homelab_iam_user.carol.sub}"
+```
+
+- 查询不用管理员的 SVID 直接调，而是先以 JWT-SVID（aud 为 iam-login 的 issuer，从其 discovery 读取）向 token 端点
+  认证，走 `client_credentials` 申请 `iam.users.read`，再带这个 token 查询。token 在过期前复用。
+- 因此要先在 iam-login 登记一个机器客户端：`spiffe_id` 覆盖调用方，`permissions` 含 `iam.users.read`，
+  `audiences` 含 `iam-login`。`client_id` 填它的 ID；不填时用以调用方 SPIFFE ID 为 ID 登记的那个客户端。
+- 查不到账号，或多个目录里各有一个同名账号，都报错，不猜。
+- 需要提供 `GET /api/iam/users` 的 iam-login 版本（iam-login#72）。
 
 ## 开发
 
