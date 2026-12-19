@@ -6,14 +6,14 @@ Workload API 取对应 audience 的 JWT-SVID，provider 不保存任何凭据；
 
 没有 Workload API socket 的环境（GitHub Actions 经 spire-identity-exchange 取 SVID）可以设
 `HOMELAB_JWT_SVID_IAM_LOGIN`：设置时直接用这个 JWT-SVID（aud `iam-login`）调用 iam-login，优先于
-`spiffe_endpoint_socket`。调用方负责在 SVID 有效期内完成这次运行。数据源 `homelab_iam_user` 换 token 用的 SVID
+`spiffe_endpoint_socket`。调用方负责在 SVID 有效期内完成这次运行。数据源 `homelab_oidc_subject` 换 token 用的 SVID
 （aud 为 iam-login 的 issuer）同理由 `HOMELAB_JWT_SVID_IAM_LOGIN_ISSUER` 提供。
 
 | 资源 | 后端 | 说明 |
 |---|---|---|
 | `homelab_oidc_client` | iam-login（`sso.ddupan.top`） | 授权码 OIDC 客户端（confidential 或 public）；secret 只在创建/轮换时可得 |
 | `homelab_machine_client` | iam-login（`sso.ddupan.top`） | 机器客户端：以 SPIFFE JWT-SVID 认证换 `client_credentials` token，没有 secret |
-| `homelab_iam_user`（数据源） | iam-login（`sso.ddupan.top`） | 按用户名查账号的 OIDC `sub`，用于 Ayatori 角色绑定 |
+| `homelab_oidc_subject`（数据源） | iam-login（`sso.ddupan.top`） | 按 AD 用户名查 iam-login 为该账号签发的 OIDC `sub`，用于 Ayatori 角色绑定 |
 | `homelab_ayatori_project` | Ayatori 原生控制面 | 项目：授权边界与资源的命名空间；只有平台 admin 创建与删除 |
 | `homelab_ayatori_project_role_binding`、`homelab_ayatori_platform_role_binding` | Ayatori 原生控制面 | 角色绑定：不可修改，改动即替换；创建等到生效（Active） |
 | `homelab_ayatori_loadbalancer_backend` | Ayatori 原生控制面 | 一组后端成员与健康检查，同项目的多个 LoadBalancer 端口可共用 |
@@ -81,15 +81,15 @@ resource "homelab_machine_client" "ci_publisher" {
 ```
 
 - `enabled = false` 立即停止签发。
-- `permissions`：iam-login 自己的权限（如 `iam.users.read`，见[按用户名查用户](#按用户名查用户)），与 `scopes`
+- `permissions`：iam-login 自己的权限（如 `iam.users.read`，见[按用户名查 OIDC sub](#按用户名查-oidc-sub)），与 `scopes`
   分开填；iam-login 拒绝在 `scopes` 里写 `iam.` 开头的值。需要支持 permissions 的 iam-login 版本。
 - 需要支持 `/api/iam/machine-clients` 的 iam-login 版本。
 - 导入：`terraform import homelab_machine_client.ci_publisher ci-publisher`。
 
-## 按用户名查用户
+## 按用户名查 OIDC sub
 
 Ayatori 角色绑定以 `user:<sub>` 指定用户。`sub` 不会变也不会被重用，用户名会，所以绑定里写 `sub`，由数据源从
-用户名查出：
+AD 用户名查出 iam-login 签发的 `sub`：
 
 ```hcl
 provider "homelab" {
@@ -97,12 +97,12 @@ provider "homelab" {
   ayatori   = { endpoint = "https://ayatori.lab.ddupan.top" }
 }
 
-data "homelab_iam_user" "carol" { username = "carol.w" }
+data "homelab_oidc_subject" "carol" { username = "carol.w" }
 
 resource "homelab_ayatori_project_role_binding" "carol" {
   project = "web"
   role    = "view"
-  subject = "user:${data.homelab_iam_user.carol.sub}"
+  subject = "user:${data.homelab_oidc_subject.carol.sub}"
 }
 ```
 

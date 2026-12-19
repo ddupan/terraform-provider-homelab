@@ -62,9 +62,9 @@ func fakeIAMLogin(t *testing.T) string {
 	return server.URL
 }
 
-// TestAccIAMUserRoleBinding: a role binding names the user by username, and the user, signing in to Ayatori with
+// TestAccOIDCSubjectRoleBinding: a role binding names the user by username, and the user, signing in to Ayatori with
 // that sub, gets the role.
-func TestAccIAMUserRoleBinding(t *testing.T) {
+func TestAccOIDCSubjectRoleBinding(t *testing.T) {
 	a := startAyatori(t)
 	t.Setenv("AYATORI_TOKEN", a.UserToken(t, "alice"))
 	provider := fmt.Sprintf(`
@@ -85,7 +85,7 @@ provider "homelab" {
 		ProtoV6ProviderFactories: factories,
 		Steps: []resource.TestStep{{
 			Config: provider + `
-data "homelab_iam_user" "carol" {
+data "homelab_oidc_subject" "carol" {
   username = "carol.w"
 }
 
@@ -94,12 +94,11 @@ resource "homelab_ayatori_project" "web" { name = "web" }
 resource "homelab_ayatori_project_role_binding" "carol" {
   project = homelab_ayatori_project.web.name
   role    = "view"
-  subject = "user:${data.homelab_iam_user.carol.sub}"
+  subject = "user:${data.homelab_oidc_subject.carol.sub}"
 }
 `,
 			ConfigStateChecks: []statecheck.StateCheck{
-				statecheck.ExpectKnownValue("data.homelab_iam_user.carol", tfjsonpath.New("sub"), knownvalue.StringExact(carolSub)),
-				statecheck.ExpectKnownValue("data.homelab_iam_user.carol", tfjsonpath.New("directory"), knownvalue.StringExact("ddupan.top")),
+				statecheck.ExpectKnownValue("data.homelab_oidc_subject.carol", tfjsonpath.New("sub"), knownvalue.StringExact(carolSub)),
 				statecheck.ExpectKnownValue("homelab_ayatori_project_role_binding.carol", tfjsonpath.New("subject"),
 					knownvalue.StringExact("user:"+carolSub)),
 			},
@@ -114,14 +113,14 @@ resource "homelab_ayatori_project_role_binding" "carol" {
 			},
 		}, {
 			Config: provider + `
-data "homelab_iam_user" "nobody" {
+data "homelab_oidc_subject" "nobody" {
   username = "nobody"
 }
 `,
 			ExpectError: regexp.MustCompile(`no such user named "nobody"`),
 		}, {
 			Config: provider + `
-data "homelab_iam_user" "dup" {
+data "homelab_oidc_subject" "dup" {
   username = "dup"
 }
 `,
