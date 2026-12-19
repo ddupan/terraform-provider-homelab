@@ -57,7 +57,7 @@ func (p *homelab) Schema(_ context.Context, _ provider.SchemaRequest, resp *prov
 					"endpoint": schema.StringAttribute{Required: true, Description: "Base URL, e.g. https://sso.ddupan.top."},
 					"client_id": schema.StringAttribute{
 						Optional: true,
-						Description: "Machine client the data sources get their token as (client_credentials with the JWT-SVID); " +
+						Description: "Machine client homelab_oidc_subject gets its token as (client_credentials with the JWT-SVID); " +
 							"it needs the permission iam.users.read and the audience iam-login. Defaults to the client " +
 							"registered under the caller's SPIFFE ID.",
 					},
@@ -145,5 +145,5 @@ func (p *homelab) Resources(context.Context) []func() resource.Resource {
 }
 
 func (p *homelab) DataSources(context.Context) []func() datasource.DataSource {
-	return []func() datasource.DataSource{newIAMUserDataSource}
+	return []func() datasource.DataSource{newOIDCSubjectDataSource}
 }

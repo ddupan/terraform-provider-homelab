@@ -63,7 +63,7 @@ func (r *machineClientResource) Schema(_ context.Context, _ resource.SchemaReque
 				Optional: true, Computed: true, ElementType: types.StringType,
 				Default: setdefault.StaticValue(types.SetValueMust(types.StringType, nil)),
 				Description: "iam-login's own permissions the client may request as scopes, e.g. iam.users.read " +
-					"(homelab_iam_user). Needs an iam-login version with permissions.",
+					"(homelab_oidc_subject). Needs an iam-login version with permissions.",
 			},
 			"enabled": schema.BoolAttribute{
 				Optional: true, Computed: true, Default: booldefault.StaticBool(true),
