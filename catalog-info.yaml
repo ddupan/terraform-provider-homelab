@@ -1,0 +1,12 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: terraform-provider-homelab
+  description: Terraform provider for the ddupan homelab (iam-login OIDC/machine clients)
+spec:
+  type: library
+  owner: user:default/panxiao81
+  lifecycle: production
+  system: identity
+  dependsOn:
+    - component:iam-login
